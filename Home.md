@@ -170,10 +170,10 @@ ADD-PATH and extended next hop apply where the family permits them. See
 - Configuration
   - [configuration.md](Configuration-Guide): the config file, the parser,
     router and neighbor configuration
-  - [sending-updates.md](Sending-UPDATEs): snapshots, the send
-    commands, standing advertisements, scripts and runs
   - [ribout-configuration.md](Ribout-Configuration): ribout blocks
     and the tokens every family shares
+  - [sending-updates.md](Sending-UPDATEs): snapshots, the send
+    commands, standing advertisements, scripts and runs
   - [logging.md](Logging): log file layout and behavior
 - Address families
   - [address-families.md](Support-Matrix): the support matrix for

@@ -7,8 +7,8 @@
 **Configuration**
 
 - [Configuration Guide](Configuration-Guide)
-- [Sending UPDATEs](Sending-UPDATEs)
 - [Ribout Configuration](Ribout-Configuration)
+- [Sending UPDATEs](Sending-UPDATEs)
 - [Logging](Logging)
 
 **Address Families**

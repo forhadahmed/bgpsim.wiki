@@ -4,13 +4,13 @@ This document is the syntax reference for `bgpsim` configuration files and
 interactive config mode: the file format, the parser, and router and neighbor
 configuration.
 
-- [Sending UPDATEs](Sending-UPDATEs): snapshots, the advertise, withdraw and
-  replay commands, standing advertisements, scripts and runs
 - [Ribout Configuration](Ribout-Configuration): ribout blocks and the tokens
   every family shares
 - One page for each family with its own tokens: [EVPN](EVPN),
   [SR Policy](SR-Policy), [FlowSpec](FlowSpec),
   [RTC, VPLS and MVPN templates](RTC-VPLS-and-MVPN-Templates) and [BGP-LS](BGP-LS)
+- [Sending UPDATEs](Sending-UPDATEs): snapshots, the advertise, withdraw and
+  replay commands, standing advertisements, scripts and runs
 
 For the exact ribout generation and packing model, see [bgp-ribout.md](RIB-OUT-Generation).
 
