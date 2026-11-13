@@ -315,7 +315,7 @@ performance scenarios are Python suites (`test_shell_smoke.py`,
 starts `bgp_test_client`, the external BGP peer, and `available_port` finds free
 listener ports.
 
-`test_bgpls_session.py` checks BGP-LS over real sessions with two decoders
+`test_interop_bgpls.py` checks BGP-LS over real sessions with two decoders
 that share no code with bgpsim. It needs Linux, root, ExaBGP 5 or newer,
 tcpdump and tshark, and skips otherwise. Two ExaBGP peers negotiate BGP-LS and
 report each UPDATE as JSON; a third does not negotiate the family. ExaBGP
@@ -344,11 +344,48 @@ exa` runs the stress harness against ExaBGP. A speaker lists the remote-side
 triggers it can perform; ExaBGP has a static configuration, so those runs keep
 the process and link triggers and all of bgpsim's own. The gate runs FRR.
 
+`test_interop_exabgp.py` runs on one internal session with ExaBGP, in two parts. The first checks the path
+attribute lines the same way: AGGREGATOR, ATOMIC_AGGREGATE, ORIGINATOR_ID, CLUSTER_LIST, AIGP, Only-to-Customer, the BGP Prefix-SID
+with a Label-Index and an Originator SRGB, a raw attribute, an SRv6 L3 Service TLV on VPN routes, an AS_PATH
+with confederation segments, and a Link Bandwidth community beside two extended communities entered as octets.
+ExaBGP decodes most of them; tshark decodes all of them. ExaBGP 5.0 writes a line that is not JSON for an SRv6 service
+TLV (it leaves the SID and behavior as unfilled format marks), so `ExaPeer` keeps such a line as text.
+
+The second part of `test_interop_exabgp.py` checks `hold-time`, `clear bgp ... cease` and `shutdown` on that
+same session. tshark reads the Hold Time of each OPEN, each Cease with its subcode and Shutdown
+Communication, and every TCP connection bgpsim opened; ExaBGP reports the NOTIFICATIONs it received. The reset
+must be followed by a new connection within 6 seconds, and the shut down neighbor must get none for as long.
+`test_bgp_open` covers the same commands on a raw loopback peer, with the exact NOTIFICATION octets, the refused
+values, the timers, and a hold timer of 3 seconds that expires on a silent peer.
+
+`test_interop_frr.py` runs on one session that bgpsim opens to FRR, in two parts. The first checks `ttl-security`
+and `password`. Each
+option is first set on bgpsim alone and the session must stay down; then FRR gets the matching option and the
+session must come up. tshark reads the TTL of what bgpsim sent and the TCP MD5 option on its segments. A second
+password shows that the key is the text. `test_bgp_open` covers the same commands on loopback: the options of
+bgpsim's own socket, an OPEN that arrives under the minimum TTL and is never read, and, on Linux, a raw peer
+that signs with the key, with another key, and not at all.
+
+The second part of `test_interop_frr.py` checks Extended Message (RFC 8654) on the session the first part
+leaves up, which is signed and has TTL security. A ribout of 10000 routes with `message-size 65535` is withheld until the neighbor has `capability
+extended-message`; then FRR must hold every route from one UPDATE of about 40 KB, and lose them all to one
+withdrawal of 40023 octets. tshark 4.4 decodes the OPEN but reads only the header of a message above 4096
+octets, so it gives the lengths, and the capture reader of the tests (`bgp_capture.py`, `bgp_wire.py`) splits
+each UPDATE into its routes. `test_ribout_withdrawal` checks the packing at several sizes, with two limits set one
+octet short of an exact fill so that a packer one octet off fails; `test_bgp_open` and `test_runtime_tx` check the
+capability, the receive limit and the withholding on a raw loopback peer.
+
+The last part of `test_interop_frr.py` checks AS4_PATH and AS4_AGGREGATOR (RFC 6793). A ribout with `as-path
+two-byte` and an aggregator, each with an AS above 65535, is withheld while the session has 4-octet AS numbers.
+After `no capability four-byte-asn` the two forms change places, FRR must rebuild the real path and aggregator
+from the two new attributes, and tshark must show AS_TRANS in the 2-octet ones. `test_ribout_update_generation`
+has the octets, with the cases where neither new attribute is sent.
+
 `test_wiki.py` builds the GitHub wiki with `docs/wiki.py` and checks that every
 document has a page, the sidebar lists every page, and every link between
 pages lands on a real heading.
 
-`test_evpn_multihoming.py` checks EVPN multihoming over VXLAN against a real
+`test_interop_evpn.py` checks EVPN multihoming over VXLAN against a real
 receiver. It needs Linux, root and the FRR package, and skips otherwise. Two
 bgpsim routers share one Ethernet segment and one VNI. FRR is the remote VTEP:
 zebra and bgpd in a namespace with a kernel VXLAN device. The checks read state
@@ -356,6 +393,16 @@ that bgpsim did not produce: FRR's decode of each route (communities, VNI and
 PMSI label), its remote Ethernet segment and per-VTEP A-D flags, and the VTEPs of
 the kernel next-hop group behind the MAC. They cover aliasing, withdrawing and
 re-advertising the A-D per ES and per EVI routes, and the final drain.
+A second MAC carries `mac-mobility` and `default-gateway`: bgpd must decode both
+communities, zebra must hold the sequence number of each step, and the kernel
+FDB entry must become sticky when the line says `sticky` and not before.
+
+`NetworkNamespaces` in `test_common.py` owns the namespaces and veth links of a test. When it closes it deletes
+the host end of each link itself. Deleting the namespace is not enough: a namespace lives on while a socket inside
+holds it, and a session with a minimum TTL or a TCP MD5 key can leave one retransmitting for a minute after its
+process is killed, because the resets it gets back are unsigned and have a low TTL. The host end would keep its
+address for that long, and the next run of the same test would send into the dead namespace and fail to establish.
+`test_harness.py` checks this with a namespace that a process still holds.
 
 `test_vrf.py` covers router and VRF scopes on every system. Its namespace cases
 need Linux, root, and the `ip` command, and they skip otherwise. They create their
@@ -398,6 +445,36 @@ Check "nothing happened" after an event that orders after the operation:
 - From bgpsim, `test_runtime_tx` waits for the UPDATE queue to become idle and
   reads exactly as many UPDATEs as `tx_update` reports. No transmission means
   an idle queue, an unchanged count, and no UPDATE in the socket.
+
+Each kind of wait has one owner. A test calls it; it does not write the
+condition out again.
+
+| Wait | Owner |
+| --- | --- |
+| bgpsim has written all it queued, and `tx_update` counts it | `tx_settled()` in `tests/test_runtime_tx.c`. The loop clears "batch in flight" in its write callback before it adds the batch to `tx_update`, so the helper runs a control command as a barrier before the count is read |
+| A session has gone down on a raw loopback peer | `neighbor_settles_idle()` in `tests/test_bgp_open.c` |
+| A peer or bgpsim comes to hold or show something, in any Python test that drives bgpsim through its control client | `ControlCase.reaches()` in `tests/test_common.py`, the base of `InteropTest` and of the VRF tests |
+| An event must not happen | `ControlCase.never()`, always paired with a `reaches()` of the same bound for the same event when it is allowed |
+| The capture holds what the test caused | `Capture.wait_for()` in `tests/stress_harness.py`, through `InteropTest.captured()`. tcpdump hands packets over in blocks and loses the unread ones when it is stopped, so a test waits for the last thing it caused, by content, before it reads the capture as complete. A filter that an earlier packet also matches waits for nothing: an End-of-RIB is an MP_UNREACH_NLRI too |
+
+`ControlCase` also owns entering config lines (`configure()`) and running an
+exec command that must be accepted (`cli()`). `InteropTest` owns the setup of
+every interop test: the skip rules, the fixture and its namespaces,
+starting the peers, the capture and bgpsim, the configuration, and the wait for
+every session. `ProcessFixture.namespaces()` owns the teardown order: the
+processes stop first, then their links and namespaces go.
+
+`Capture.values()` is the one way to read a tshark field from the capture: it
+gathers the values over every matching packet, because one TCP segment can hold
+several messages. `Capture.dissect()` keeps the packets apart, for fields that
+must stay together.
+
+An interop test file is one topology, not one feature: `test_interop_exabgp.py`
+(one ExaBGP speaker), `test_interop_frr.py` (one FRR speaker),
+`test_interop_bgpls.py` (ExaBGP speakers with and without BGP-LS) and
+`test_interop_evpn.py` (FRR as a VTEP, with zebra and a kernel VXLAN
+device). A new feature goes into the topology it needs, as more cases. Each
+topology has its own subnet, because the lanes run at the same time.
 
 The C peer reader (`recv_bgp_message_with_timeout()`) drains available kernel
 bytes into its own buffer and returns complete messages from there. Peeking

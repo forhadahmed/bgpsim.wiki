@@ -12,7 +12,7 @@ This document tracks address-family support in three layers:
 | Family | AFI/SAFI | OPEN wire | Neighbor CLI | `ext-nh` OPEN | UPDATE encoding | Ribout e2e | Notes |
 | --- | --- | --- | --- | --- | --- | --- | --- |
 | IPv4 unicast | `1/1` | yes | yes | yes | yes | yes | RFC 8950 IPv6 next hop supported |
-| IPv6 unicast | `2/1` | yes | yes | n/a | yes | yes | IPv4 next hop encoding supported on UPDATE side |
+| IPv6 unicast | `2/1` | yes | yes | n/a | yes | yes | a ribout takes an IPv6 next hop |
 | IPv4 labeled-unicast | `1/4` | yes | yes | yes | yes | yes | single-label RFC 8277 path only |
 | IPv6 labeled-unicast | `2/4` | yes | yes | n/a | yes | yes | single-label RFC 8277 path only |
 | VPNv4 | `1/128` | yes | yes | yes | yes | yes | IPv6 next hop via RFC 8950 |
@@ -20,7 +20,7 @@ This document tracks address-family support in three layers:
 | L2VPN EVPN | `25/70` | yes | yes | no | yes | yes | route types 1-5; types 1/3/4 use typed templates |
 | IPv4 SR Policy | `1/73` | yes | yes | no | yes | yes | ribout uses IPv4-address RT signaling today |
 | IPv6 SR Policy | `2/73` | yes | yes | no | yes | yes | endpoint AF is part of the NLRI |
-| IPv4 FlowSpec | `1/133` | yes | yes | no | yes | yes | RFC 8955 actions, redirects, Color/CO, SR-TE steer |
+| IPv4 FlowSpec | `1/133` | yes | yes | no | yes | yes | RFC 8955 actions, redirects, Color/CO |
 | IPv6 FlowSpec | `2/133` | yes | yes | no | yes | yes | RFC 8956 offsets, Flow Label, attribute 25 |
 | IPv4 VPN FlowSpec | `1/134` | yes | yes | no | yes | yes | RFC 8955 section 8; ribout `rd` selects SAFI 134 |
 | IPv6 VPN FlowSpec | `2/134` | yes | yes | no | yes | yes | RFC 8955 section 8 with RFC 8956 components |
@@ -38,7 +38,9 @@ The OPEN builder/parser supports:
 
 - MP-BGP capability for the families listed above
 - route-refresh
-- 4-octet AS numbers (RFC 6793)
+- Extended Message (RFC 8654)
+- 4-octet AS numbers (RFC 6793), and for a session without them the 2-octet AS_PATH and AGGREGATOR with
+  AS4_PATH and AS4_AGGREGATOR (`as-path two-byte`)
 - graceful restart, including AFI/SAFI tuples
 - add-path capability tuples for supported generated families
 - extended next-hop capability tuples where applicable
@@ -150,6 +152,7 @@ EVPN support is split by layer:
 - `encap` on every route type; with a VNI tunnel the Type 1 label, the Type 2 and Type 5 labels and the Type 3
   PMSI label carry the 24-bit VNI (RFC 8365)
 - multihoming communities: `esi-label` on Type 1 and `es-import` on Type 4 (RFC 7432)
+- `mac-mobility` and `default-gateway` on Type 2 (RFC 7432 sections 7.7 and 7.8)
 
 ## Practical Summary
 

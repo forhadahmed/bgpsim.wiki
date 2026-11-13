@@ -95,9 +95,13 @@ advertise ribout demo-v4: queued to 192.0.2.2 (router 65001): 2 UPDATEs, 522 byt
 ```
 
 A snapshot is sent as encoded, never re-encoded per peer. If a peer did not
-negotiate what the snapshot needs (the family, ADD-PATH, 4-octet AS, or an
-extended next hop), the snapshot is withheld from that peer. `show bgp
-neighbors` shows the reason.
+negotiate what the snapshot needs (the family, ADD-PATH, 4-octet AS or its
+absence, an extended next hop, or Extended Message), the snapshot is withheld
+from that peer. `show bgp neighbors` shows the reason.
+
+A neighbor also takes `hold-time`, `shutdown [<text>]`, `ttl-security hops
+<n>`, `password <text>` (TCP MD5) and `capability extended-message`; see
+[docs/configuration.md](Configuration-Guide).
 
 ## Exec Commands
 
@@ -110,7 +114,7 @@ neighbors` shows the reason.
 - `replay ribout <name> [<scope>] peer <ip|all>` - send a snapshot again
 - `withdraw all [<scope>] peer <ip|all>` - withdraw everything sent to a peer
 - `run script <name> [repeat <count|forever>]`, `show runs` - timed scripts
-- `clear bgp [<scope>] <neighbor|*>` - reset sessions
+- `clear bgp [<scope>] <neighbor|*> [cease [<text>]]` - reset sessions; `cease` sends a Cease NOTIFICATION first
 - `config` - enter config mode
 
 `<scope>` is `router <AS>` or `vrf <name|all|default>`, and `neighbor` is another
@@ -154,6 +158,14 @@ bytes:
 - SR Policy with IPv4 and IPv6 endpoints
 - FlowSpec for IPv4, IPv6, and VPN
 - RTC, L2VPN VPLS, and MVPN Types 1-7
+- path attributes on any family: AGGREGATOR, ATOMIC_AGGREGATE,
+  ORIGINATOR_ID, CLUSTER_LIST, AIGP, Only-to-Customer, the BGP Prefix-SID
+  (Label-Index, SRv6 L3 and L2 service SIDs), and any other attribute as hex
+- AS paths with sets and confederation segments, and, for a session without
+  4-octet AS numbers, the 2-octet form with AS4_PATH and AS4_AGGREGATOR
+- extended communities: route targets and Site of Origin on any family, Link
+  Bandwidth, EVPN MAC Mobility and Default Gateway, and any other as hex
+- UPDATEs of up to 65535 octets (Extended Message, RFC 8654)
 - BGP-LS
   - NLRIs: node, link, IPv4 and IPv6 prefix, SRv6 SID, SR Policy candidate
     path

@@ -145,6 +145,8 @@ Common public attribute helpers include:
 - `bgp_attr_create_as_path_mode(...)`
 - `bgp_attr_create_as_path_transition(...)`
 - `bgp_attr_create_as4_path(...)`
+- `bgp_serialize_as_path_two_octet_attr(...)` and `bgp_serialize_as4_path_attr(...)`: the same pair written into a
+  buffer. AS4_PATH never holds confederation segments (RFC 6793 section 3), from either path
 - `bgp_attr_create_next_hop(...)`
 - `bgp_attr_create_med(...)`
 - `bgp_attr_create_local_pref(...)`

@@ -13,7 +13,7 @@ from the design below.
 | Area | Implemented | Difference from the design |
 | --- | --- | --- |
 | Snapshots | `bgp_ribout_snapshot_t`: immutable, loop-owned refcount, simulator-wide id, wire profile, frozen config clone (for key checks), advertisement `bgp_msg_stream_t` | The stream takes over the generated `bgp_msg_t` list (one buffer per UPDATE) instead of chunked arenas with descriptors |
-| Wire profile | Frozen at generation from the ribout: family, ADD-PATH, classic or MP, next-hop family, RFC 8950 need; AS_PATH always 4-octet | Not resolved per peer: a peer whose negotiated capabilities do not match is withheld with a reason instead of failing preparation |
+| Wire profile | Frozen at generation from the ribout: family, ADD-PATH, classic or MP, next-hop family, RFC 8950 need, UPDATEs above 4096 octets, 4-octet or 2-octet AS numbers | Not resolved per peer: a peer whose negotiated capabilities do not match is withheld with a reason instead of failing preparation |
 | Withdrawals | Derived from advertisement bytes on first use and cached weakly on the snapshot; the probe in Measured Costs found them byte-identical to map-encoded withdrawals for the fifteen cases it measured | As designed |
 | Generation | All blocks, named blocks, or only changed blocks on the loop; failure keeps the previous snapshot | Synchronous; no build worker, revision-checked asynchronous publication, or snapshot memory budget |
 | Peer TX | `bgp_peer_tx_t`: growable bindings, withheld records and FIFO; configurable job/binding/retained-reference budgets; batches of at most 256 UPDATEs or 64 KiB; reserve on every peer, then commit only if none rejects | No fair ready queue across peers: each peer pumps its own queue after every write callback; bindings change at admission (intended state), so `withdraw all` expands into withdraw jobs behind the queued work instead of cancelling it |
@@ -144,11 +144,12 @@ separate requirement if arbitrary overlapping RIBOUTs become supported.
 ### Wire Profiles
 
 The profile (`bgp_tx_profile_t`) is frozen at generation: AFI/SAFI, the ribout
-family, ADD-PATH, classic versus MP encoding, next-hop family, and the RFC 8950
-need. AS_PATH is always 4-octet, so ASN encoding is not a profile field. A peer
-whose negotiated capabilities do not match is withheld with a reason; it never
-receives incompatible bytes. The current 4096-byte message limit remains in
-force unless extended-message support is implemented.
+family, ADD-PATH, classic versus MP encoding, next-hop family, the RFC 8950
+need, and whether the ribout packs UPDATEs above 4096 octets (`message-size`,
+RFC 8654), and whether its AS numbers have two octets (`as-path two-byte`:
+a 2-octet AS_PATH and AGGREGATOR with AS4_PATH and AS4_AGGREGATOR, RFC 6793)
+or four. A peer whose negotiated capabilities do not match is withheld with a
+reason; it never receives incompatible bytes.
 
 ### Withdrawal Streams
 
@@ -377,8 +378,8 @@ Findings:
   is faster than encoding them from the map in every family: about 2-3 times
   for most families and 12-15 times for FlowSpec, whose map encoder
   materializes every rule.
-- Withdrawal UPDATEs are full 4096-octet messages regardless of attribute
-  groups: 1k-15k withdrawal UPDATEs against 100k-210k advertisement UPDATEs.
+- Withdrawal UPDATEs are filled to the message size of the ribout (4096 octets
+  in these measurements) regardless of attribute groups: 1k-15k withdrawal UPDATEs against 100k-210k advertisement UPDATEs.
 - Keeping withdrawal streams from generation would hold 25-74% of each
   advertisement stream, 314 MB across these fifteen cases beside 637 MB of
   advertisement streams, for no speed gain. The share is highest for EVPN,

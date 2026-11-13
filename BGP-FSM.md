@@ -102,6 +102,12 @@ The runtime uses them for:
 - OPEN/KEEPALIVE progress
 - hold-time expiry in `Established`
 
+The hold timer and the keepalive timer run on the negotiated Hold Time: the
+smaller of the neighbor's `hold-time` (default 180) and the value in the peer's
+OPEN. The keepalive interval is one third of it. With a negotiated value of 0
+neither timer runs. The reconnect timer is never armed for a neighbor that is
+held down by `shutdown`.
+
 ## OPEN Handling
 
 The OPEN layer in `src/bgp.c` is real, not stubbed. Runtime orchestration lives
@@ -112,6 +118,7 @@ Current handling covers:
 - base BGP OPEN encoding and parsing
 - MP-BGP capability advertisement and parsing
 - route-refresh
+- extended-message
 - graceful-restart
 - add-path
 - extended next-hop
@@ -163,6 +170,13 @@ written to the log and shown to `terminal monitor` sessions:
 %BGP-3-NOTIFICATION: sent to neighbor 10.1.0.2 1/3 (Message Header Error/Bad Message Type), data length 1
 ```
 
+bgpsim sends a Cease of its own for two commands. `shutdown [<text>]` in
+neighbor mode sends subcode 2, Administrative Shutdown, and
+`clear bgp <neighbor> cease [<text>]` sends subcode 4, Administrative Reset.
+The text is the Shutdown Communication. Plain `clear bgp`, removing a neighbor
+and stopping bgpsim close the connection with no NOTIFICATION. See
+[Session Control](Configuration-Guide#session-control).
+
 `show bgp neighbors` keeps the last one in each direction:
 
 ```text
@@ -175,6 +189,8 @@ written to the log and shown to `terminal monitor` sessions:
 Relevant tests:
 
 - `$BUILD_DIR/test_bgp_open`
+- `tests/test_interop_exabgp.py`
+- `tests/test_interop_frr.py`
 - `tests/test_shell_smoke.py`
 - `tests/test_peer_stress.py`
 

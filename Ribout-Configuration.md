@@ -38,8 +38,12 @@ ribout <name>
   [origin ...]
   [rt ... | rt-set ...]
   [soo ...]
+  [link-bandwidth ... | mac-mobility ... | default-gateway | ext-community ...]
   [community ... | large-community ...]
   [color ...]
+  [aggregator ... | atomic-aggregate | originator-id ... | cluster-list ... | aigp ... | otc ...]
+  [prefix-sid ...]
+  [attribute type ...]
 !
 ```
 
@@ -67,7 +71,9 @@ Ribout family is inferred from the configured tokens:
 | IPv6 FlowSpec VPN | the same plus `rd`, IPv6 prefixes |
 
 `color` does not select a family: it is the SR Policy color in a block with
-`endpoint`, and a Color community in any other family. A `prefix` with only
+`endpoint`, and a Color community in any other family. `rt`, `rt-set` and `soo`
+do not select one either: an IPv4 `prefix` with `rt` and no `rd` is IPv4
+unicast with a route target. A `prefix` with only
 attribute lines is unicast; a FlowSpec block with only `prefix` needs
 `address-family`, and so does a FlowSpec block without a prefix, for example
 `address-family ipv6 flowspec`.
@@ -228,17 +234,62 @@ Notes:
 Set the AS_PATH spec. `<asn> x <count>` repeats one AS number, for
 prepending: `as-path 65001 x 3 65002`.
 
+| Form | Segment |
+| --- | --- |
+| `65001 65002` | AS sequence |
+| `{ 65002 65003 }` | AS set |
+| `( 64512 64513 )` | confederation sequence (RFC 5065) |
+| `[ 64514 64515 ]` | confederation set (RFC 5065) |
+| `[rand(<max>) x <count>]`, `rand(<max>)` | AS sequence of random AS numbers |
+
+A segment holds up to 100 AS numbers, and a bracketed one at least one. bgpsim
+sends the segments as written: it does not check that a confederation segment
+goes only to a peer of the same confederation.
+
 Examples:
 
 ```text
 as-path 65001 65002 65003
 as-path 65001 { 65002 65003 } 65004
 as-path 65001 [rand(65000) x 4]
+as-path ( 64512 64513 ) 65001
 ```
+
+#### `as-path two-byte [<segments>]`
+
+AS numbers take four octets on a session where both sides have
+`capability four-byte-asn`, and two octets on any other session (RFC 6793).
+A ribout is encoded once, in one of the two forms. `two-byte` before the
+segments selects the second form:
+
+```text
+as-path two-byte 65001 70000
+```
+
+- AS_PATH has two octets for each AS number. An AS number above 65535 goes
+  out as AS_TRANS (23456).
+- AS4_PATH carries the path with four octets for each AS number. It is left
+  out when every AS number fits two octets, and it never holds the
+  confederation segments.
+- `as-path two-byte` alone is an empty path in this form, for an internal
+  session.
+
+Such a ribout goes only to a session without 4-octet AS numbers; any other
+session has it withheld, and a ribout without `two-byte` is withheld from a
+session without them. `show bgp neighbors` gives the reason either way. To
+get such a session, enter `no capability four-byte-asn` on the neighbor, or
+peer with a speaker that does not have the capability.
+
+The `aggregator` line of such a block follows the same rule: AGGREGATOR has
+its AS number in two octets, AS_TRANS when it is above 65535, and
+AS4_AGGREGATOR then carries the real number. A raw `attribute type 7` line is
+sent as written.
 
 ### `localpref <value>`
 
-Set LOCAL_PREF.
+Set LOCAL_PREF. The default is 100, and every UPDATE carries the attribute.
+`localpref none` sends no LOCAL_PREF at all, which is what a speaker sends to
+an external peer (RFC 4271 section 5.1.5). `no localpref` returns to 100.
 
 Examples:
 
@@ -247,6 +298,7 @@ localpref 100
 localpref rand(300)
 localpref range(100,110)
 localpref randrange(100,110)
+localpref none
 ```
 
 ### `med <value>`
@@ -270,6 +322,10 @@ Set ORIGIN.
 
 Build one fixed route-target set by repeating `rt` lines. `<base> x <count>`
 adds consecutive route targets: `rt 65000:1 x 4` is `65000:1` to `65000:4`.
+
+`rt`, `rt-set` and `soo` are extended communities and do not select a family:
+without `rd` the block stays unicast or labeled unicast and its routes carry
+them.
 
 Example:
 
@@ -363,6 +419,39 @@ rt-set [65551:1] x 100
 rotate-period 100
 ```
 
+### `message-size <octets>`
+
+Set the largest UPDATE the ribout packs, from 64 to 65535 octets. The default
+is 4096, the limit of RFC 4271. The withdrawal of the ribout is packed to the
+same size.
+
+- Above 4096 the UPDATEs are Extended Messages (RFC 8654). The ribout is then
+  sent only on a session where both sides advertised the capability: enter
+  `capability extended-message` on the neighbor. Other sessions have it
+  withheld, with the reason shown.
+- A larger size means fewer UPDATEs when many routes share their attributes:
+  20000 IPv4 prefixes of one attribute group are 20 UPDATEs at 4096 octets and
+  2 at 65535.
+- A smaller size means more UPDATEs for the same routes, down to a few routes
+  in each.
+- When the path attributes and one route do not fit, `update generate` fails
+  for the ribout and says so.
+- `show ribout <name>` prints the size, and the snapshot line ends in
+  `extended-message` when it is above 4096.
+
+```text
+ribout bulk
+  prefix 10.0.0.0/24 x 100000
+  next-hop 192.0.2.1
+  message-size 65535
+!
+router bgp 65001
+  neighbor 192.0.2.2 remote-as 65002
+    capability extended-message
+    advertise bulk
+!
+```
+
 ### `soo <values>`
 
 Set one or more site-of-origin values. `<base> x <count>` adds consecutive
@@ -373,6 +462,134 @@ Example:
 ```text
 soo 65000:9
 ```
+
+### Other extended communities
+
+Each of these lines adds its extended communities to every route of the
+block. A line of the same keyword replaces the earlier one, and
+`no <keyword>` removes it.
+
+```text
+link-bandwidth <asn> <bits-per-second>[k|m|g] [transitive]
+mac-mobility <sequence> [sticky]
+default-gateway
+ext-community <16 hex digits> ...
+```
+
+| Line | Community | Notes |
+| --- | --- | --- |
+| `link-bandwidth` | Link Bandwidth (sub-type `0x04`) | a 2-octet AS number and a rate, written as for `ls max-bandwidth`: `10g` is 10 Gbit/s |
+| `mac-mobility` | EVPN MAC Mobility, RFC 7432 section 7.7 | the sequence number; `sticky` marks a static MAC |
+| `default-gateway` | EVPN Default Gateway, RFC 7432 section 7.8 | no value |
+| `ext-community` | any | each value is its eight octets as hex; at most 8 values |
+
+The rate of `link-bandwidth` goes out in octets per second as an IEEE
+floating-point number, so `10g` is `0x4e9502f9`. The community is of the type
+that does not cross an AS boundary (`0x40`); `transitive` makes it type
+`0x00`.
+
+`mac-mobility` and `default-gateway` belong to MAC/IP Advertisement routes:
+a block of another family with one of them does not generate. To move a MAC,
+enter a larger sequence number, then generate and advertise again.
+
+`ext-community` is for a community bgpsim has no line for, on any family.
+The first octet is the type and the second the sub-type:
+
+```text
+link-bandwidth 65001 10g
+mac-mobility 5 sticky
+ext-community 0004fde94cee6b28 8f991234deadbeef
+```
+
+`show ribout <name>` prints each of these lines with the octets it adds.
+
+### Other path attributes
+
+Each of these lines adds one path attribute to every route of the block. A
+line of the same attribute replaces the earlier one, and `no <keyword>`
+removes it. bgpsim sends them as written, to any peer.
+
+```text
+aggregator <asn> <ipv4>
+atomic-aggregate
+originator-id <ipv4>
+cluster-list <ipv4|number> ...
+aigp <metric>
+otc <asn>
+attribute type <0-255> value <hex> [flags <hex>]
+```
+
+| Line | Attribute | Notes |
+| --- | --- | --- |
+| `aggregator` | AGGREGATOR (7) | a 4-octet AS number and the aggregator address |
+| `atomic-aggregate` | ATOMIC_AGGREGATE (6) | no value |
+| `originator-id` | ORIGINATOR_ID (9), RFC 4456 | |
+| `cluster-list` | CLUSTER_LIST (10), RFC 4456 | one or more cluster ids, as addresses or numbers |
+| `aigp` | AIGP (26), RFC 7311 | one AIGP TLV with a 64-bit metric |
+| `otc` | Only-to-Customer (35), RFC 9234 | the AS number |
+| `attribute` | any other type | the value as hex; `flags` defaults to optional transitive (`0xc0`) |
+
+`attribute` is for an attribute bgpsim has no line for. It is refused for the
+types bgpsim builds from their own lines (ORIGIN, AS_PATH, NEXT_HOP, MED,
+LOCAL_PREF, the community attributes, MP_REACH_NLRI and the rest). A raw line
+with the type of a named line replaces it. `no attribute` removes every raw
+line.
+
+The value of `aggregator` (its AS number), `originator-id`, `aigp` and `otc`
+can vary from route to route. `x <count>` makes a sequence over the routes of
+the block, as on a BGP-LS line. On a block with an `nlri` template,
+`per <step-field>` makes the value follow that field instead:
+
+```text
+aigp 1000 x 16
+originator-id 10.0.0.1 per router
+```
+
+Attributes are sent in type order, whatever the order of the lines.
+
+### `prefix-sid <tlv> ...`
+
+Each `prefix-sid` line adds one TLV to the BGP Prefix-SID attribute (type 40).
+A line of the same TLV replaces the earlier one; `no prefix-sid` removes them
+all.
+
+```text
+prefix-sid index <index>
+prefix-sid srgb range <first-label> <size> [<first-label> <size> ...]
+prefix-sid srv6-l3 <sid>[/<bits>] behavior <name|number> [flags <n>] [structure <block> <node> <function> <argument> [transposition <length> <offset>]]
+prefix-sid srv6-l2 <sid>[/<bits>] behavior <name|number> [flags <n>] [structure ...]
+```
+
+- `index` is the Label-Index TLV and `srgb` the Originator SRGB TLV (RFC 8669),
+  for labeled unicast routes.
+- `srv6-l3` and `srv6-l2` are the SRv6 L3 and L2 Service TLVs (RFC 9252), for
+  VPN and EVPN routes: one SRv6 SID with its endpoint behavior and, with
+  `structure`, its SID structure. `behavior` takes the names of the BGP-LS
+  lines (`end.dt4`, `end.dt6`, `end.dx2`, ...) or a number.
+
+The index and the SID can vary from route to route with `x <count>` or
+`per <step-field>`. `/<bits>` says where a sequence adds to the SID:
+
+```text
+ribout sr-labels
+  prefix 10.0.0.0/24 x 1000
+  label 16000 x 1000
+  prefix-sid index 0 x 1000
+  prefix-sid srgb range 16000 8000
+  next-hop 192.0.2.1
+!
+ribout srv6-vpn
+  prefix 10.1.0.0/24 x 1000
+  rd 65000:1
+  label 3
+  rt 65000:1
+  prefix-sid srv6-l3 fc00:0:1:1::/64 behavior end.dt4 structure 32 16 16 0 transposition 16 48 x 1000
+  next-hop 192.0.2.1
+!
+```
+
+bgpsim does not check the family: a Prefix-SID line is sent on any block that
+has it.
 
 ### `color [rotate|set] <c> [co <bits>] ... | [rotate|set] <base> x <count> [co <bits>]`
 

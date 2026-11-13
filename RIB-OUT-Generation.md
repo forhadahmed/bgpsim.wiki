@@ -481,7 +481,8 @@ Message count is therefore driven by two things:
 2. how many NLRIs fit in each UPDATE before size splitting
 
 So a block can still generate many UPDATEs even if it has only one attribute
-group. Large NLRI lists are split by BGP message size limits.
+group. Large NLRI lists are split by the message size limit: 4096 octets, or
+the `message-size` of the ribout.
 
 ## Worked Examples
 

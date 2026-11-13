@@ -158,6 +158,23 @@ router-mac 1 2
 router-mac 02:00:00:00:00:01 x 16
 ```
 
+### `mac-mobility <sequence> [sticky]` and `default-gateway`
+
+Add the MAC Mobility and Default Gateway extended communities (RFC 7432
+sections 7.7 and 7.8) to every route of an EVPN Type 2 ribout. `sticky` sets
+the flag of a static MAC. To move a MAC, enter a larger sequence number, then
+generate and advertise the ribout again: the receiver takes the route with
+the larger number.
+
+```text
+mac-mobility 5
+mac-mobility 6 sticky
+default-gateway
+```
+
+Both are described with the other extended community lines on the
+[ribout configuration page](Ribout-Configuration).
+
 ## Examples
 
 EVPN Type 5:

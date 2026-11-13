@@ -136,10 +136,12 @@ AS_PATH) are sent as configured.
 | Rule | Reason shown |
 | --- | --- |
 | The family is listed in both OPENs; for IPv4 unicast, an OPEN without any Multiprotocol capability counts as listing it (RFC 4760) | `<family> not negotiated` |
-| Both sides support 4-octet AS numbers (AS_PATH is always encoded with 4-octet ASNs) | `4-octet AS not negotiated (AS_PATH is 4-octet)` |
+| Both sides support 4-octet AS numbers, unless the ribout has `as-path two-byte` | `4-octet AS not negotiated (AS_PATH is 4-octet)` |
+| A ribout with `as-path two-byte` goes only to a session without 4-octet AS numbers | `ribout has a two-byte as-path but 4-octet AS is negotiated` |
 | The ribout has `path-id` only if ADD-PATH send is negotiated for the family | `ribout has path-id but ADD-PATH send is not negotiated for <family>` |
 | The ribout has no `path-id` only if ADD-PATH send is not negotiated | `ADD-PATH is negotiated for <family> but the ribout has no path-id` |
 | IPv4 unicast, labeled unicast or VPNv4 over an IPv6 next hop needs extended next hop (RFC 8950) for the family, advertised by both sides | `extended next hop for <family> over IPv6 not negotiated` |
+| A ribout with `message-size` above 4096 needs Extended Message (RFC 8654), advertised by both sides | `ribout has message-size above 4096 but Extended Message is not negotiated` |
 
 ## Route-Key Overlap
 

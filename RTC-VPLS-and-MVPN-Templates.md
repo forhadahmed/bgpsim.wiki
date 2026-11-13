@@ -88,7 +88,8 @@ with the template.
 RTC templates encode full memberships or the default, not partial
 memberships. BGP-LS exposes typed node, link, prefix, SRv6 SID and SR Policy
 descriptors, not arbitrary NLRI TLV chains. Each block has at most one PMSI
-value and one family community (`l2-info`, `esi-label` or `es-import`). PMSI
+value and one family community (`l2-info`, `esi-label` or `es-import`), beside the
+extended community lines of any family (`link-bandwidth`, `ext-community`). PMSI
 storage is bounded at 512 bytes; CLI line/token limits also apply. IPv6 link-local companion next hops are
 not accepted for templates. Source/group addresses are full-width hosts,
 not multicast aggregate prefixes.

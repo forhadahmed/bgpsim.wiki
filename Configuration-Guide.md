@@ -87,7 +87,7 @@ Most config commands also support a `no` form to remove or reset the property.
 router bgp <as>
   router-id <ipv4>
   vrf <name>
-  update-source <ipv4>
+  update-source <ip>
   neighbor <ip> remote-as <as>
 !
 ```
@@ -97,7 +97,7 @@ Commands:
 - `router bgp <as>`
 - `router-id <ipv4>`
 - `vrf <name>`, `no vrf [<name>]`
-- `update-source <ipv4>`
+- `update-source <ip>`: the IPv4 or IPv6 source address of the router's sessions
 - `neighbor <ip> remote-as <as>`
 - `no neighbor <ip> remote-as <as>`
 - `no router bgp <as>`
@@ -156,7 +156,9 @@ router bgp 200
 
 `clear bgp` takes the same scope as the commands that send UPDATEs:
 `clear bgp [router <local-as> | vrf <name|all|default>] <neighbor|*>`. Without a
-scope it clears that neighbor on every router.
+scope it clears that neighbor on every router. It closes the TCP connection and
+sends no NOTIFICATION. Add `cease [<text>]` to send one first; see
+[Session Control](#session-control).
 
 ### Neighbor Submode
 
@@ -186,11 +188,17 @@ Commands:
 - `capability graceful-restart`
 - `capability graceful-restart restart-time <seconds>`
 - `capability route-refresh`
+- `capability extended-message`
 - `capability four-byte-asn`
 - `capability add-path`
 - `capability add-path <af>`
 - `capability ext-nh`
 - `capability ext-nh <af>`
+- `hold-time <seconds>`
+- `shutdown [<text>]`
+- `ttl-security hops <hops>`
+- `password <text>`
+- `update-source <ip>`
 
 Matching `no` forms are supported.
 
@@ -204,13 +212,27 @@ Notes:
 - `address-family ipv4` and `address-family ipv6` are enabled by default for
   new neighbors, so they are optional boilerplate
 - `capability four-byte-asn` (RFC 6793) is on by default; `no capability
-  four-byte-asn` is rejected while the local or remote AS exceeds 65535
+  four-byte-asn` is rejected while the local or remote AS exceeds 65535.
+  A session without it on both sides takes only the ribouts that have
+  [`as-path two-byte`](Ribout-Configuration#as-path-two-byte-segments):
+  a 2-octet AS_PATH with AS4_PATH
+- `capability extended-message` (RFC 8654) is off by default. When the peer
+  advertises it too, bgpsim reads messages of up to 65535 octets from the peer
+  (an OPEN stays at 4096), and sends it the ribouts that have
+  [`message-size`](Ribout-Configuration#message-size-octets) above 4096.
+  Without it, a message above 4096 octets from the peer is answered with Bad
+  Message Length
 - `capability add-path` enables ADD-PATH for all supported neighbor families
 - `capability add-path <af>` enables ADD-PATH for one address family
 - `capability ext-nh` enables RFC 8950 extended next-hop for all eligible
   neighbor families
 - `capability ext-nh <af>` enables RFC 8950 extended next-hop for one eligible
   family
+- `hold-time` and `shutdown` are described under
+  [Session Control](#session-control); `ttl-security` and `password` under
+  [Transport Options](#transport-options)
+- `update-source <ip>` in neighbor mode sets the source address of that
+  neighbor's session, in place of the router's `update-source`
 
 Supported `<af>` values:
 
@@ -238,6 +260,99 @@ Supported `<af>` values:
 - `ipv4`
 - `ipv4 labels`
 - `vpnv4`
+
+### Session Control
+
+```text
+router bgp 65001
+  neighbor 192.0.2.2 remote-as 65002
+    hold-time 30
+    shutdown maintenance window
+!
+```
+
+`hold-time <seconds>` sets the Hold Time that bgpsim proposes in its OPEN. The
+default is 180.
+
+- The value is 0, or 3 to 65535 (RFC 4271 section 4.2). 1 and 2 are refused.
+- The session uses the smaller of this value and the peer's. bgpsim sends a
+  KEEPALIVE every third of the negotiated value, and sends Hold Timer Expired
+  when the peer is silent for the whole of it.
+- With a negotiated value of 0, neither side sends KEEPALIVEs and the session
+  never expires.
+- A change resets a session that is up, so the next OPEN carries the new value.
+  The same value again changes nothing. `no hold-time` restores 180.
+- `show bgp neighbors` prints the negotiated value, and the configured value
+  when it is not 180.
+
+`shutdown [<text>]` holds a neighbor down.
+
+- A session that is up gets a Cease NOTIFICATION with subcode 2, Administrative
+  Shutdown (RFC 4486). The text, up to 255 octets, is sent as its Shutdown
+  Communication (RFC 9003). Without text the NOTIFICATION has no data.
+- bgpsim then makes no connection to the neighbor and closes any connection the
+  neighbor makes, without sending an OPEN.
+- `show bgp neighbors` prints `BGP state = Idle (administratively shut down)`,
+  and `show running-config` prints the `shutdown` line with its text.
+- `no shutdown` connects again at once. Standing advertisements are sent when
+  the session is Established.
+
+`clear bgp [<scope>] <neighbor|*> cease [<text>]` resets a session and tells the
+peer why: it sends a Cease NOTIFICATION with subcode 4, Administrative Reset,
+with the text as its Shutdown Communication, and then connects again. A neighbor
+with no open session is reset as by plain `clear bgp`.
+
+Removing a neighbor, removing a router, and stopping bgpsim close the TCP
+connection and send no NOTIFICATION.
+
+### Transport Options
+
+```text
+router bgp 65001
+  neighbor 192.0.2.2 remote-as 65002
+    ttl-security hops 1
+    password s3cret
+!
+```
+
+Both commands set options on the TCP socket of the session. A change resets a
+session that is up, and the same value again changes nothing.
+
+`ttl-security hops <hops>` turns on the Generalized TTL Security Mechanism
+(RFC 5082) for the neighbor.
+
+- `<hops>` is 1 to 254: the number of hops to the neighbor, 1 for a directly
+  connected one.
+- bgpsim sends every packet of the session with TTL 255, or Hop Limit 255 for
+  an IPv6 neighbor.
+- On Linux the socket also drops what arrives with a TTL under 256 minus
+  `<hops>`. The peer must then send with TTL 255 too, which a peer with TTL
+  security does. Other systems have no such socket option: there bgpsim sends
+  TTL 255 and accepts any TTL.
+- `show bgp neighbors` prints
+  `TTL security: 1 hop, sends TTL 255, accepts 255 or more`, or on a system
+  without the option `... accepts any TTL`.
+- `no ttl-security` returns to the system's default TTL.
+
+`password <text>` signs the TCP segments of the session with TCP MD5
+(RFC 2385), and accepts only segments the peer signed with the same key.
+
+- The text is the key, up to 80 octets. It can contain spaces. Some peers,
+  FRR among them, take a key of one word only.
+- `show running-config` prints the text as it was entered.
+  `show bgp neighbors` prints `TCP MD5 password is set`.
+- This needs Linux, where a socket holds one key for each peer address. On
+  other systems the command is accepted and the neighbor stays down;
+  `show bgp neighbors` prints `ttl-security or password is not usable
+  (operation not supported on socket), retrying`.
+- `no password` removes the key.
+
+With `--passive`, the listener holds the key of each neighbor, so a signed
+connection from a neighbor is accepted. The listener answers a SYN before it
+knows the neighbor, with the system's default TTL, and sets TTL security on the
+connection after it is accepted. A peer that drops a SYN-ACK with a TTL under
+255 does not connect to a passive bgpsim. On systems other than Linux, a
+passive bgpsim refuses the session of an IPv4 neighbor that has `ttl-security`.
 
 ### Router Example
 
