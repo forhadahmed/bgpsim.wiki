@@ -354,15 +354,15 @@ TLV (it leaves the SID and behavior as unfilled format marks), so `ExaPeer` keep
 The second part of `test_interop_exabgp.py` checks `hold-time`, `clear bgp ... cease` and `shutdown` on that
 same session. tshark reads the Hold Time of each OPEN, each Cease with its subcode and Shutdown
 Communication, and every TCP connection bgpsim opened; ExaBGP reports the NOTIFICATIONs it received. The reset
-must be followed by a new connection within 6 seconds, and the shut down neighbor must get none for as long.
+must be followed by a new connection within 6 seconds.
 `test_bgp_open` covers the same commands on a raw loopback peer, with the exact NOTIFICATION octets, the refused
 values, the timers, and a hold timer of 3 seconds that expires on a silent peer.
 
 `test_interop_frr.py` runs on one session that bgpsim opens to FRR, in two parts. The first checks `ttl-security`
 and `password`. Each
 option is first set on bgpsim alone and the session must stay down; then FRR gets the matching option and the
-session must come up. tshark reads the TTL of what bgpsim sent and the TCP MD5 option on its segments. A second
-password shows that the key is the text. `test_bgp_open` covers the same commands on loopback: the options of
+session must come up. tshark reads the TTL of what bgpsim sent and the TCP MD5 option on its segments.
+`test_bgp_open` covers the same commands on loopback: the options of
 bgpsim's own socket, an OPEN that arrives under the minimum TTL and is never read, and, on Linux, a raw peer
 that signs with the key, with another key, and not at all.
 
@@ -404,10 +404,11 @@ process is killed, because the resets it gets back are unsigned and have a low T
 address for that long, and the next run of the same test would send into the dead namespace and fail to establish.
 `test_harness.py` checks this with a namespace that a process still holds.
 
-`test_vrf.py` covers router and VRF scopes on every system. Its namespace cases
-need Linux, root, and the `ip` command, and they skip otherwise. They create their
-own namespaces, as a lab would, and use each peer's log as evidence of which router
-reached it. Two of them run 300 VRFs: peers with one address in every namespace,
+`test_vrf.py` covers router and VRF scopes on every system.
+`test_vrf_namespaces.py` has the namespace cases, in a lane of its own so the
+two run at the same time. They need Linux, root, and the `ip` command, and they
+skip otherwise. They create their own namespaces, as a lab would, and use each
+peer's log as evidence of which router reached it. Two of them run 300 VRFs: peers with one address in every namespace,
 and one listener per namespace from a configuration file. On macOS, run them in a
 Linux container:
 
